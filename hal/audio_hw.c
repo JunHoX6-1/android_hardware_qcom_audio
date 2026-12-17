@@ -6200,6 +6200,13 @@ static int out_set_volume(struct audio_stream_out *stream, float left,
             return ret;
         }
     } else if (out->usecase == USECASE_AUDIO_PLAYBACK_VOIP) {
+#ifdef AUDIO_GKI_ENABLED
+        /* Non-QGKI GKI audio drivers lack ASM stream volume controls and
+         * ADM App Type Gain does not attenuate all stock ACDB VOIP paths;
+         * let AudioFlinger's MixerThread handle VOIP volume in software.
+         */
+        return -ENOSYS;
+#else
         out->app_type_cfg.gain[0] = (int)(left * VOIP_PLAYBACK_VOLUME_MAX);
         out->app_type_cfg.gain[1] = (int)(right * VOIP_PLAYBACK_VOLUME_MAX);
         pthread_mutex_lock(&out->latch_lock);
@@ -6214,6 +6221,7 @@ static int out_set_volume(struct audio_stream_out *stream, float left,
         out->volume_r = right;
         pthread_mutex_unlock(&out->latch_lock);
         return ret;
+#endif
     } else if (out->usecase == USECASE_AUDIO_PLAYBACK_MMAP) {
         ALOGV("%s: MMAP set volume called", __func__);
         if (!out->standby)
@@ -8596,8 +8604,15 @@ int adev_open_output_stream(struct audio_hw_device *dev,
                                         config->channel_mask : AUDIO_CHANNEL_OUT_STEREO;
                 out->usecase = USECASE_AUDIO_PLAYBACK_VOIP;
                 out->format = AUDIO_FORMAT_PCM_16_BIT;
+#ifdef AUDIO_GKI_ENABLED
+                out->volume_l = PLAYBACK_GAIN_MAX;
+                out->volume_r = PLAYBACK_GAIN_MAX;
+                out->app_type_cfg.gain[0] = VOIP_PLAYBACK_VOLUME_MAX;
+                out->app_type_cfg.gain[1] = VOIP_PLAYBACK_VOLUME_MAX;
+#else
                 out->volume_l = INVALID_OUT_VOLUME;
                 out->volume_r = INVALID_OUT_VOLUME;
+#endif
 
                 out->config = default_pcm_config_voip_copp;
                 out->config.rate = out->sample_rate;
